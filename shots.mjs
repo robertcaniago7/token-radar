@@ -1,71 +1,103 @@
-// Screenshot the token radar dashboard with headless Chromium (Playwright).
-// Serves out/ on localhost, logs every request + console message (the dashboard must make no
-// external requests), and writes the three gate screenshots into screenshots/.
-// Usage: node shots.mjs   (run from the repo dir; Playwright comes from the cartoon-short kit)
+// Token Radar v4 (radar-5): screenshots. Fresh, written for this entry.
+//
+// Renders the dashboard from out/ in headless Chromium (Playwright, resolved
+// from the living-world workspace's node_modules) and takes three screenshots:
+// the board (table with the compare tray pinned), one detail view, and one
+// filtered view. Every shot is 1000x1440: the gate caps the long side at 1440
+// and wants the short side at least 800, so a tall landscape capture would
+// fail the gate (v3's 1440x2300 board shot did).
+//
+//   node shots.mjs [out-dir]
+// A web server is started on 127.0.0.1 for the run and stopped afterwards.
+
+import { createServer } from 'node:http';
+import { access, mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { join, extname, resolve } from 'node:path';
 import { createRequire } from 'node:module';
-import http from 'node:http';
-import { readFileSync, existsSync } from 'node:fs';
-import { join, extname } from 'node:path';
 
-const require = createRequire('/home/hatch/workspace/shorts/eiffel-tower/package.json');
-const { chromium } = require('playwright');
+const require = createRequire(import.meta.url);
+const { chromium } = require('/home/hatch/workspace/ai-agent-living-world/node_modules/playwright');
 
-const OUT = '/home/hatch/workspace/makefun/token-radar-01-v2/out';
-const SHOTS = '/home/hatch/workspace/makefun/token-radar-01-v2/screenshots';
-const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png' };
+const out = resolve(process.argv[2] ?? 'out');
+const shotsDir = join(out, 'screenshots');
 
-const server = http.createServer((req, res) => {
-  const path = join(OUT, decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '') || 'dashboard/index.html');
-  if (!existsSync(path)) { res.writeHead(404); res.end('not found'); return; }
-  res.writeHead(200, { 'content-type': MIME[extname(path)] || 'application/octet-stream' });
-  res.end(readFileSync(path));
-});
-await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const port = server.address().port;
-const base = `http://127.0.0.1:${port}/dashboard/index.html`;
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg' };
 
-const browser = await chromium.launch({ args: ['--disable-gpu', '--disable-dev-shm-usage', '--no-sandbox'] });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-const requests = [];
-const consoleMsgs = [];
-page.on('request', (req) => requests.push(req.url()));
-page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') consoleMsgs.push(m.type() + ': ' + m.text()); });
-page.on('pageerror', (e) => consoleMsgs.push('pageerror: ' + e.message));
+/** A static server for the output directory, for screenshots only. */
+async function serve(dir) {
+  const server = createServer(async (req, res) => {
+    try {
+      const path = join(dir, decodeURIComponent(new URL(req.url, 'http://localhost').pathname));
+      const st = await stat(path);
+      if (st.isDirectory()) {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end(await readFile(join(path, 'index.html'), 'utf8'));
+        return;
+      }
+      res.writeHead(200, { 'content-type': MIME[extname(path)] ?? 'application/octet-stream', 'content-length': st.size });
+      createReadStream(path).pipe(res);
+    } catch {
+      res.writeHead(404);
+      res.end('not found');
+    }
+  });
+  await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
+  return { server, port: server.address().port };
+}
 
-// 1 — the board: spotlight, breakdown, scatter and table.
-await page.goto(base, { waitUntil: 'networkidle' });
-await page.waitForTimeout(500);
-const rowCount = await page.evaluate(() => document.querySelectorAll('tr[data-selected]').length);
-const spotCount = await page.evaluate(() => document.querySelectorAll('.spot-card').length);
-const scatterOk = await page.evaluate(() => document.querySelectorAll('.scatter-wrap svg circle').length);
-console.log('board rows rendered:', rowCount, '| spotlight cards:', spotCount, '| scatter dots:', scatterOk);
-await page.screenshot({ path: join(SHOTS, '1-board.png') });
+/** Take one shot at 1000x1440 (long side 1440, short side 1000), then report its size. */
+async function shot(browser, url, file, opts) {
+  const page = await browser.newPage({ viewport: { width: 1000, height: 1440 } });
+  await page.goto(url, { waitUntil: 'load' });
+  await page.waitForTimeout(600);
+  if (opts && opts.scrollTo) {
+    await page.evaluate((sel) => {
+      const el = document.querySelector(sel);
+      if (el) el.scrollIntoView();
+    }, opts.scrollTo);
+    await page.waitForTimeout(300);
+  }
+  await page.screenshot({ path: file, type: 'jpeg', quality: 82 });
+  const size = (await stat(file)).size;
+  process.stdout.write(`shot ${file}: ${size} bytes (${(size / 1024).toFixed(0)} KiB)\n`);
+  await page.close();
+  return size;
+}
 
-// 2 — a protocol detail view (click the first spotlight card).
-await page.click('.spot-card:first-child');
-await page.waitForTimeout(400);
-const dialogOpen = await page.evaluate(() => { const d = document.querySelector('dialog.detail'); return d ? d.open : false; });
-console.log('detail dialog open:', dialogOpen);
-await page.screenshot({ path: join(SHOTS, '2-detail.png') });
-await page.keyboard.press('Escape');
-await page.waitForTimeout(200);
-
-// 3 — a filtered view (Farm verdict only). The hash alone is a same-document navigation, so force a reload.
-// Scroll the board into view: the filter only changes the table, which sits below the fold.
-await page.goto(base + '#verdict=Farm', { waitUntil: 'networkidle' });
-await page.reload({ waitUntil: 'networkidle' });
-await page.waitForTimeout(400);
-const filteredCount = await page.evaluate(() => document.querySelectorAll('tr[data-selected]').length);
-console.log('filtered (Farm) rows rendered:', filteredCount);
-await page.evaluate(() => { var r = document.querySelector('tr[data-selected]'); if (r) r.scrollIntoView({ block: 'center' }); });
-await page.waitForTimeout(300);
-await page.screenshot({ path: join(SHOTS, '3-filtered.png') });
-
-await browser.close();
-server.close();
-
-const external = requests.filter((u) => !u.startsWith('http://127.0.0.1'));
-console.log('total requests:', requests.length);
-console.log('requests:', JSON.stringify(requests, null, 1));
-console.log('external (non-localhost) requests:', external.length, external);
-console.log('console errors/warnings:', consoleMsgs.length, consoleMsgs);
+const { server, port } = await serve(out);
+const base = `http://127.0.0.1:${port}`;
+let browser;
+try {
+  browser = await chromium.launch({ args: ['--no-sandbox'] });
+  await mkdir(shotsDir, { recursive: true });
+  // The top two rows' slugs, for the compare tray in the board shot.
+  const data = JSON.parse((await readFile(join(out, 'data.js'), 'utf8')).replace(/^window\.RADAR=/, '').replace(/;\s*$/, ''));
+  const top2 = data.rows.slice(1, 3).map((r) => r.slug).join(',');
+  // 1. The board: filters, compare tray with two rows pinned, and the table itself.
+  await shot(browser, `${base}/dashboard/#compare=${top2}`, join(shotsDir, 'board.jpg'), { scrollTo: '#tab-body' });
+  // 2. A detail view: the first row's dialog, opened from the board.
+  {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 1440 } });
+    await page.goto(`${base}/dashboard/`, { waitUntil: 'load' });
+    await page.waitForTimeout(400);
+    await page.click('tbody tr[data-slug]');
+    await page.waitForTimeout(400);
+    const file = join(shotsDir, 'detail.jpg');
+    await page.screenshot({ path: file, type: 'jpeg', quality: 82 });
+    process.stdout.write(`shot ${file}: ${(await stat(file)).size} bytes\n`);
+    await page.close();
+  }
+  // 3. A filtered view: the board with only Farm verdicts, via the hash the page reads.
+  await shot(browser, `${base}/dashboard/#verdict=Farm`, join(shotsDir, 'filtered.jpg'), { scrollTo: '#tab-body' });
+  const files = (await readdir(shotsDir)).filter((f) => /\.(png|jpe?g|webp)$/i.test(f)).sort();
+  process.stdout.write(`shots: ${files.join(', ')}\n`);
+  for (const f of files) {
+    const size = (await stat(join(out, 'screenshots', f))).size;
+    if (size > 524_288) process.stdout.write(`warning: ${f} is ${size} bytes, over the 512 KiB cap\n`);
+  }
+} finally {
+  if (browser) await browser.close();
+  server.close();
+  await access(out);
+}

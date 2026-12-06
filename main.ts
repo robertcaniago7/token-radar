@@ -1,16 +1,10 @@
-// Token Radar's program (Node 22, standard library only).
+// Token Radar v4 (radar-5): the program. Node 22, standard library only.
 //
-// It reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>), fits the
-// power-law value curve to the snapshot's live tokens, scores every rankable pre-token
-// protocol, writes the ranked board to /output/board.json, and copies this repository's
-// dashboard/ and screenshots/ to /output. Last, it writes /output/dossier.json, the summary
-// the judge reads, with the vendored make.fun library.
-//
-// The dashboard is a static page, no framework and no network: dashboard/index.html, dashboard/app.css
-// and dashboard/app.js read /output/data.js, which this program writes from the same board. The model
-// is radar-3: a power law fitted at run time to the live tokens in the snapshot, not a multiple
-// carried in, backtested across five seeds, plus a data-derived reason to farm each row.
-// Every run of the program on the same snapshot writes the same bytes.
+// Reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>),
+// fits the value curve and the launch-odds curve to the snapshot's own records at
+// run time, writes the ranked board to /output/board.json, writes the dashboard's
+// data into /output/data.js, copies dashboard/ and screenshots/ to /output, and
+// writes /output/dossier.json with the vendored make.fun library.
 //
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
@@ -23,7 +17,7 @@ import { buildDossier } from './vendor/makefun-board.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 
-/** The scorer's own caps: the text cap shapes the bytes, the rest refuse. */
+/** The scorer's own caps (reference/gate.json): the text cap shapes the bytes, the rest refuse. */
 const TEXT_MAX_BYTES = 65_536;
 const SCREENSHOT_CAPS = { max: 4, max_bytes: 524_288 };
 const IMAGE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
@@ -45,7 +39,7 @@ if (!existsSync(inputFile)) {
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
 const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
-const { board, radar, fit } = buildRadar(snapshot);
+const { board, radar, fit, odds } = buildRadar(snapshot);
 const issue = boardIssue(board, snapshot);
 if (issue !== null) {
   process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
@@ -87,12 +81,12 @@ for (const name of shots) {
 // The dossier is written last: the scorer rebuilds it from this /output and compares bytes.
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
 
-const verdicts = { Farm: 0, Thin: 0, Skip: 0 };
-for (const row of board) verdicts[row.farm.verdict]++;
-
+const waitCount = radar.verdict_counts.Wait ?? 0;
 process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.early_size} early, ${radar.live_size} live set aside)\n` +
-    `token radar: fitted log(mcap) = ${fit.intercept} + ${fit.slope} * log(tvl) on ${fit.n_live} live tokens, R2 ${fit.r_squared}, 5-fold CV median log error ${fit.cv_median_log_error} (seed 42), ${fit.cv_median_across_seeds} across 5 seeds [${fit.cv_median_range[0]}..${fit.cv_median_range[1]}]\n` +
-    `token radar: verdicts Farm ${verdicts.Farm}, Thin ${verdicts.Thin}, Skip ${verdicts.Skip}; total implied $${radar.total_implied_usd.toLocaleString('en-US')}\n` +
+    `token radar: value fit log(mcap) = ${fit.intercept} + ${fit.slope} * log(TVL), R2 ${fit.r_squared}, n=${fit.n_live}; LOO x${fit.loo_multiple}, walk-forward x${fit.wf50_multiple} (50/50) / x${fit.wf70_multiple} (70/30); starter flat LOO x${fit.starter_loo_multiple}\n` +
+    `token radar: odds cure model pi=${odds.never_share}, Brier CV ${odds.brier_cv} (range ${odds.brier_cv_range[0]}-${odds.brier_cv_range[1]}), no-category ${odds.brier_no_category}, baseline ${odds.brier_baseline}; rankable-only ${odds.brier_rankable_with_category} vs ${odds.brier_rankable_no_category}\n` +
+    `token radar: verdicts ${radar.verdict_counts.Farm} Farm / ${radar.verdict_counts.Thin} Thin / ${radar.verdict_counts.Skip} Skip / ${waitCount} Wait; disagreements with runner-up: ${board.filter((r) => r.disagree).length}\n` +
+    `token radar: rank 1 ${board[0]!.slug} EV $${board[0]!.implied_value_usd.toLocaleString('en-US')} (raw $${board[0]!.raw_implied_value_usd.toLocaleString('en-US')} x odds ${board[0]!.launch_odds}); total EV $${radar.total_expected_usd.toLocaleString('en-US')}\n` +
     `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (3 files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );
