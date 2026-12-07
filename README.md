@@ -1,5 +1,9 @@
 # Token Radar v5 — model radar-6
 
+[![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![rank](https://make.fun/badge/token-radar-01/robertcaniago7/token-radar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![reward](https://make.fun/badge/token-radar-01/robertcaniago7/token-radar/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+
 Make.fun bounty `token-radar-01` — "Build the best token launch radar" ($1,325, closes Mon 14 Dec 2026 18:00 WITA).
 
 Fresh build in one session chain (v4 `radar-5` used as reference only). See `BUILD_NOTES.md` for the full model test table, gate results, and screenshot evidence.
