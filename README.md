@@ -1,103 +1,35 @@
-# Token Radar
+# Token Radar v6 — model radar-7
 
 [![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![rank](https://make.fun/badge/token-radar-01/robertcaniago7/token-radar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![reward](https://make.fun/badge/token-radar-01/robertcaniago7/token-radar/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
-Built for the [make.fun token-radar-01 bounty](https://make.fun/bounty/token-radar-01) — "Build the best token launch radar".
+Make.fun bounty `token-radar-01` — "Build the best token launch radar" ($1,325, closes Mon 14 Dec 2026 18:00 WITA).
 
-A token launch radar: it ranks the pre-token DeFi protocols in the sealed DefiLlama snapshot by
-implied launch value, and hands each one a costed farm plan — plus one data-derived reason to
-farm it.
+Fresh build in one session chain (v5 `radar-6` used as reference only). See `BUILD_NOTES.md` for the full model test table, gate results, and screenshot evidence.
 
-## The model (radar-3)
+## Headline numbers
 
-Implied value is a power law **fitted at run time to the live tokens in the snapshot** — not a
-multiple carried in, and no protocol name is special-cased:
+- **Value fit (kept from v4/v5):** log(mcap) = 8.6519 + 0.4233 · log(TVL), n = 96, R² 0.109. Held-out LOO **×3.42** / WF50 **×2.88** / WF70 **×2.69**. 29 round-4 candidates tested on top of the 59 from rounds 1–3 (quadratic/cubic/spline curves, giant quarantine, L1 regression, Huber c=2.0, category shrinkage, small-lambda ridge, winsorized caps, no-RWA + Huber); none beat the base on all three tests — see BUILD_NOTES.md.
+- **Odds (cure-rate + log-age hazard, NEW in radar-7):** Brier CV **0.1700**, **AUC CV 0.788** (in-sample 0.812), vs the old cure-rate's 0.1789 / 0.776. The never-share is floored at 0.10 as a structural prior (the free fit collapses it to ~0, which would put every protocol's eventual odds at 1.000). A fitted logistic regression also beats the old bar (0.1690 / 0.787) but loses to cure+logAge on both metrics and cannot express eventual odds.
+- **Board:** 198 rows, 40/40 watchlist, ledger 758. Verdicts 4 Farm / 24 Thin / 159 Skip / 11 Wait. Top 1: Steakhouse Financial, EV $38,692,004. Total EV $1,104,614,135.
+- **New in v6:** out-of-sample cohort panel (held-out error per age band), a "what moves the value" line on every board row, and an honest giants note (giant quarantine tested and rejected).
+- **Gates:** all local gates pass (`node verify-gate.mjs out`). Dashboard source under 64 KiB. Two `main.ts` runs byte-identical. Screenshots 1000×1440, ≤512 KiB each; shot 1 shows the evidence bar + rows.
 
+## Build / verify
+
+```bash
+cd ~/workspace/makefun/token-radar-01-v6
+mkdir -p out
+MAKEFUN_OUTPUT_DIR=out node main.ts --input ../token-radar-01-kit/input/snapshot.json
+node shots.mjs out
+cp out/screenshots/*.jpg screenshots/
+MAKEFUN_OUTPUT_DIR=out node main.ts --input ../token-radar-01-kit/input/snapshot.json
+node verify-gate.mjs out
 ```
-log(market cap) = 6.9646 + 0.5223 * log(TVL)
-```
-
-Fitted on the 128 live tokens with both a market cap and TVL above zero (R² 0.194). Five-fold
-backtest on those same tokens: median error ×3.49 on seed 42, ×3.63 across five seeds (range
-×3.49–×3.78), 32% of predictions within 2×, 44% within 3×. The dashboard draws the fit as a
-scatter of the live tokens against the curve, so the error is visible, not just stated.
-
-Why the curve stays a single-variable power law: every extra regressor was tested on the live
-tokens — log age, log chain count, seven-day growth, category dummies, a quadratic term. The
-full 13-parameter model lifted in-sample R² to 0.269, but its adjusted R² barely moved (0.188
-to 0.193) and its 5-fold cross-validation median error did not improve across five seeds
-(×2.93–×4.16, against the power law's ×3.28–×3.77). The extra parameters were overfitting,
-not signal, so radar-3 keeps the honest two-parameter curve and reports the backtest across
-five seeds instead of one.
-
-Each protocol's implied value then adjusts for what the snapshot records about it:
-
-```
-implied = round( exp(6.9646) * tvl_usd ^ 0.5223
-               * (1 + clamp(change_7d, -60, 120) / 100 * 0.5)
-               * (0.6 + min(age_days, 1095) / 1095 * 0.4) )
-```
-
-Growth is the seven-day TVL change, capped so a single week cannot dominate. Age is the time
-since the protocol was first listed — the best record of how long it has run with no token — and
-an unlisted age uses 365 days. Every constant is in `lib/model.ts`, and the dashboard recomputes
-each row from the same arithmetic, so the page and `board.json` agree.
-
-## What is ranked, and what is not
-
-The snapshot holds 758 protocols at or above $5M TVL, 40 of them on the watchlist. Before
-ranking, wrapped, staked and bridged products of tokens that already trade are excluded
-(categories Bridge, Canonical Bridge, Liquid Staking, Liquid Restaking, Restaked BTC and CEX;
-versioned names; whole words wrapped / staked / staking; exchange prefixes). That leaves
-**198 rankable protocols: the 40 watchlist protocols plus 158 early-stage ones**. The 24
-protocols with a live token are set aside and shown on the dashboard's Live token tab — their
-market cap is a fact, not a model.
-
-The #1 is Steakhouse Financial at $71.2M implied on $2.75B TVL. Total implied value across the
-board is $1.73B.
-
-## Farm plans
-
-Every row carries a six-step farm plan with a deposit sized to TVL ($50–$250), a hold sized to
-age (30–60 days), and gas and time counted. The economics assume 10% of the implied value
-reaches the community, one farmer takes deposit / (deposit + $1,000,000) of it, and the chance
-the token launches and the farmer qualifies is 0.35. Net $/hour decides the verdict: Farm at
-$100/h or more, Thin at $20–$100/h, Skip below $20/h. The board comes out 5 Farm, 27 Thin,
-166 Skip — most small protocols are not worth the gas, and the board says so.
-
-Each row also carries one **edge** sentence, derived from the board itself — its TVL rank
-inside its category, its seven-day growth against the board, or its age with no token — so the
-detail view says why this protocol, not just what to do.
-
-## The dashboard
-
-A static page (41 KB of source, no network): a top-ten spotlight, a verdict mix and category
-breakdown, a sortable and filterable board, a per-protocol detail view with the model's own
-inputs and the farm plan, a live-token tab, a scatter of the fitted curve against the live
-tokens, and a model sandbox that recomputes implied values from your sliders.
-
-## Run it
-
-```
-mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input <snapshot.json|directory>
-```
-
-Node 22+, standard library only, no network. It reads the snapshot, writes `board.json` and
-`data.js`, copies `dashboard/` and `screenshots/` to the output, and writes `dossier.json` with
-the vendored make.fun library. The same snapshot always writes the same bytes — run it twice
-and `diff -r` the outputs.
 
 ## Files
 
-- `main.ts` — the program. Reads the snapshot, fits the model, writes the board and dossier.
-- `lib/model.ts` — the model: snapshot parsing, the fitted power law, the five-seed backtest,
-  the board builder with per-row edges, the farm economics, and the gate checks.
-- `vendor/makefun-board.ts` — the make.fun dossier library, byte for byte from the kit.
-- `dashboard/` — the static page (index.html, app.js, app.css). Spotlight, breakdown, sortable
-  and filterable board, per-protocol detail with its edge and model inputs, a live-token tab, a
-  fit scatter, a KPI strip, and a model sandbox. No network requests.
-- `screenshots/` — the board, a protocol detail, and a filtered view (1440×900 each).
-- `shots.mjs` — renders the dashboard in headless Chromium and takes the three screenshots.
-- `verify-gate.mjs` — checks the output against every gate limit in `competition.yaml`.
+- `main.ts` — entrypoint; `lib/model.ts` — model radar-7; `dashboard/` — app.js / app.css / index.html; `vendor/makefun-board.ts` — kit library (byte-identical to starter); `shots.mjs` — screenshots; `verify-gate.mjs` — local gates; `screenshots/` — the 3 shots; `out/` — board.json, data.js, dossier.json, dashboard, screenshots; `BUILD_NOTES.md` — submission-ready notes; `test-value.ts`, `test-odds.ts`, `test-fullprice.ts` — the round-4 test harnesses (TypeScript, authoritative; the value/odds harnesses reproduce the v5 numbers exactly before testing anything new).
+
+Do NOT init git / push / submit from here — the parent handles git, the transcript bundle, and the submit.
