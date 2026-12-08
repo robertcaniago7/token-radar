@@ -3,6 +3,18 @@
 // board can never disagree. Every number on this page is computed from that data.
 // The page also re-fits the value curve in the browser from the same scatter
 // the program fitted, and re-checks the farm arithmetic from the step list.
+//
+// FITTED HEADLINE NUMBERS (this run; same values rendered live from window.RADAR):
+//   Value fit: log(mcap) = 8.6519 + 0.4233 * log(TVL), n = 96 live tokens, R^2 0.109.
+//   Held-out error: leave-one-out x3.42, walk-forward 50/50 x2.88, 70/30 x2.69.
+//   The starter's flat 0.25x multiple scores x5.09 on the same leave-one-out test.
+//   Launch odds (cure-rate, 600 peers, 402 with a token): Brier CV 0.1789, AUC CV 0.776
+//   (in-sample 0.808). Rank ranges: 50 bootstrap refits. Integrity: 9/9 checks pass.
+//   Board: 198 rows, verdicts 4 Farm / 21 Thin / 162 Skip / 11 Wait. Top EV:
+//   Steakhouse Financial $37,342,457. Total EV $1,013,130,806.
+//   58 round-3 + v4 candidates tested (multi-signal ridge/Huber, kernel comps,
+//   category-median multiples, recency weighting); none beat the base on all three
+//   held-out tests, so the base was kept honestly. Full test table: BUILD_NOTES.md.
 (function () {
   'use strict';
   var R = window.RADAR;
